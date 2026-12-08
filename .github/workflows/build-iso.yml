@@ -4,13 +4,15 @@ name: Build ChatOS Live ISO
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: Build ChatOS
     runs-on: ubuntu-24.04
     timeout-minutes: 180
 
@@ -21,11 +23,23 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y live-build debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin mtools dosfstools isolinux syslinux-common
+          sudo apt-get install -y \
+            live-build \
+            debootstrap \
+            debian-archive-keyring \
+            squashfs-tools \
+            xorriso \
+            grub-pc-bin \
+            grub-efi-amd64-bin \
+            mtools \
+            dosfstools \
+            isolinux \
+            syslinux-common
 
-      - name: Prepare ChatOS
+      - name: Prepare ChatOS packages
         run: |
           mkdir -p config/package-lists
+
           cat > config/package-lists/chatos.list.chroot <<'EOF'
           live-boot
           live-config
@@ -55,11 +69,14 @@ jobs:
           htop
           EOF
 
-      - name: Configure Live system
+      - name: Configure Debian Live
         run: |
           lb config \
             --distribution trixie \
-            --archive-areas "main contrib non-free-firmware" \
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --mirror-bootstrap https://deb.debian.org/debian \
+            --mirror-chroot https://deb.debian.org/debian \
+            --mirror-binary https://deb.debian.org/debian \
             --binary-images iso-hybrid \
             --debian-installer false \
             --bootappend-live "boot=live components quiet"
@@ -67,13 +84,24 @@ jobs:
       - name: Build ISO
         run: |
           sudo lb build
+
           mkdir -p output
-          ISO=$(find . -maxdepth 2 -type f \( -name "*.iso" -o -name "*.hybrid" \) | head -n 1)
-          test -n "$ISO"
+
+          ISO=$(find . -maxdepth 2 -type f \
+            \( -name "*.iso" -o -name "*.hybrid" \) \
+            | head -n 1)
+
+          if [ -z "$ISO" ]; then
+            echo "ERROR: ISO file was not generated"
+            exit 1
+          fi
+
           sudo cp "$ISO" output/ChatOS-Live-0.1.iso
           sudo chown -R "$USER:$USER" output
 
-      - name: Upload ISO
+          ls -lh output/
+
+      - name: Upload ChatOS ISO
         uses: actions/upload-artifact@v4
         with:
           name: ChatOS-Live-ISO

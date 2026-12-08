@@ -2,10 +2,12 @@
 name: Build ChatOS Live ISO
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
-  workflow_dispatch:
+    paths:
+      - ".github/workflows/build-iso.yml"
 
 permissions:
   contents: read
@@ -14,7 +16,7 @@ jobs:
   build:
     name: Build ChatOS
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 120
 
     steps:
       - name: Checkout repository
@@ -30,10 +32,14 @@ jobs:
             xorriso \
             isolinux \
             syslinux-common \
+            grub-pc-bin \
+            grub-efi-amd64-bin \
+            mtools \
             dosfstools \
-            mtools
+            debian-archive-keyring \
+            ca-certificates
 
-      - name: Prepare ChatOS
+      - name: Prepare ChatOS packages
         run: |
           mkdir -p config/package-lists
 
@@ -42,60 +48,67 @@ jobs:
           live-config
           live-config-systemd
           systemd-sysv
-          task-xfce-desktop
+          xfce4
+          xfce4-goodies
           lightdm
-          firefox-esr
           network-manager
           network-manager-gnome
+          firefox-esr
+          thunar
+          xfce4-terminal
+          mousepad
           sudo
-          locales
-          fonts-noto
-          fonts-noto-color-emoji
+          nano
           curl
           wget
           git
-          nano
           htop
-          thunar
-          xfce4-terminal
+          neofetch
+          locales
+          fonts-noto
+          fonts-noto-color-emoji
+          network-manager
           EOF
 
-      - name: Configure Debian Live system
+      - name: Configure Debian 13 Live system
         run: |
           sudo lb config \
+            --mode debian \
             --distribution trixie \
             --architectures amd64 \
-            --binary-images iso-hybrid \
             --archive-areas "main contrib non-free non-free-firmware" \
+            --binary-images iso-hybrid \
             --debian-installer none \
-            --apt-recommends true \
-            --mirror-bootstrap https://deb.debian.org/debian \
-            --mirror-chroot https://deb.debian.org/debian \
-            --mirror-chroot-security https://security.debian.org/debian-security \
-            --mirror-binary https://deb.debian.org/debian \
-            --mirror-binary-security https://security.debian.org/debian-security \
-            --bootappend-live "boot=live components username=chatos hostname=chatos locales=en_US.UTF-8 keyboard-layouts=us"
+            --bootappend-live "boot=live components username=chatos hostname=chatos locales=ar_EG.UTF-8,en_US.UTF-8 keyboard-layouts=us" \
+            --mirror-bootstrap "http://deb.debian.org/debian" \
+            --mirror-chroot "http://deb.debian.org/debian" \
+            --mirror-chroot-security "http://security.debian.org/debian-security" \
+            --mirror-binary "http://deb.debian.org/debian" \
+            --mirror-binary-security "http://security.debian.org/debian-security"
 
       - name: Build ISO
         run: |
-          sudo lb build
+          set -o pipefail
+          sudo env DEBIAN_FRONTEND=noninteractive lb build 2>&1 | tee build.log
 
       - name: Prepare ISO artifact
+        if: success()
         run: |
-          ISO_PATH="$(find . -maxdepth 1 -type f -name '*.iso' -print -quit)"
+          mkdir -p output
+          find . -maxdepth 1 -type f -name "*.iso" -exec cp {} output/ \;
 
-          if [ -z "$ISO_PATH" ]; then
-            echo "ERROR: ISO file was not generated!"
+          if ! ls output/*.iso >/dev/null 2>&1; then
+            echo "ERROR: No ISO file was generated!"
             exit 1
           fi
 
-          cp "$ISO_PATH" ChatOS-Live-amd64.iso
-          ls -lh ChatOS-Live-amd64.iso
+          ls -lh output/
 
       - name: Upload ChatOS ISO
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: ChatOS-Live-ISO
-          path: ChatOS-Live-amd64.iso
+          path: output/*.iso
           if-no-files-found: error
           retention-days: 7

@@ -1,0 +1,81 @@
+
+name: Build ChatOS Live ISO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin mtools dosfstools isolinux syslinux-common
+
+      - name: Prepare ChatOS
+        run: |
+          mkdir -p config/package-lists
+          cat > config/package-lists/chatos.list.chroot <<'EOF'
+          live-boot
+          live-config
+          systemd-sysv
+          xfce4
+          xfce4-goodies
+          lightdm
+          network-manager
+          firefox-esr
+          thunar
+          udisks2
+          gvfs
+          pavucontrol
+          pipewire
+          wireplumber
+          blueman
+          bluez
+          gnome-disk-utility
+          gparted
+          flatpak
+          gnome-software
+          gnome-software-plugin-flatpak
+          fonts-noto
+          sudo
+          curl
+          wget
+          htop
+          EOF
+
+      - name: Configure Live system
+        run: |
+          lb config \
+            --distribution trixie \
+            --archive-areas "main contrib non-free-firmware" \
+            --binary-images iso-hybrid \
+            --debian-installer false \
+            --bootappend-live "boot=live components quiet"
+
+      - name: Build ISO
+        run: |
+          sudo lb build
+          mkdir -p output
+          ISO=$(find . -maxdepth 2 -type f \( -name "*.iso" -o -name "*.hybrid" \) | head -n 1)
+          test -n "$ISO"
+          sudo cp "$ISO" output/ChatOS-Live-0.1.iso
+          sudo chown -R "$USER:$USER" output
+
+      - name: Upload ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatOS-Live-ISO
+          path: output/ChatOS-Live-0.1.iso
+          retention-days: 3
